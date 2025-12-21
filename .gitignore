@@ -1,0 +1,5 @@
+.idea
+config.json
+*.pdf
+images/*.*
+!images/README.md

@@ -1,0 +1,1 @@
+Put book cover images in here
