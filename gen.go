@@ -30,7 +30,7 @@ type Book struct {
 
 const (
 	margin       = 5
-	lineHeight   = 10
+	lineHeight   = 6
 	imageTypeJPG = "JPG"
 	imageTypePNG = "PNG"
 	imageTypeGIF = "GIF"
