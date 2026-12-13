@@ -4,11 +4,17 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"image"
+	"image/jpeg"
 	"io"
+	"mime"
+	"net/http"
 	"os"
+	"path/filepath"
 
 	"codeberg.org/go-pdf/fpdf"
 	"github.com/skip2/go-qrcode"
+	"github.com/vegidio/avif-go"
 )
 
 type Generator struct {
@@ -23,11 +29,16 @@ type Book struct {
 }
 
 const (
-	margin     = 5
-	lineHeight = 10
+	margin       = 5
+	lineHeight   = 10
+	imageTypeJPG = "JPG"
+	imageTypePNG = "PNG"
+	imageTypeGIF = "GIF"
 )
 
 func (g Generator) Generate() error {
+	registerMimeTypes()
+
 	f, err := os.Open(g.ConfigPath)
 	if err != nil {
 		return fmt.Errorf("opening file: %w", err)
@@ -76,14 +87,12 @@ func addBook(pdf *fpdf.Fpdf, book Book) error {
 	}
 
 	// add image
-	image, err := os.Open(fmt.Sprintf("images/%s", book.Image))
+	image, imageType, err := readImage(book.Image)
 	if err != nil {
-		return fmt.Errorf("decoding image: %w", err)
+		return err
 	}
-	defer image.Close()
-
 	imgOpts := fpdf.ImageOptions{
-		ImageType: "JPG",
+		ImageType: imageType,
 		ReadDpi:   true,
 	}
 	pdf.RegisterImageOptionsReader(book.Title, imgOpts, image)
@@ -103,4 +112,58 @@ func addBook(pdf *fpdf.Fpdf, book Book) error {
 	pdf.ImageOptions(book.URL, pdf.GetX()-margin, pdf.GetY(), titleWidth, 0, false, qrOpts, 0, "")
 
 	return nil
+}
+
+func readImage(path string) (io.Reader, string, error) {
+	f, err := os.Open(fmt.Sprintf("images/%s", path))
+	if err != nil {
+		return nil, "", fmt.Errorf("opening image: %w", err)
+	}
+	defer f.Close()
+
+	data, err := io.ReadAll(f)
+	if err != nil {
+		return nil, "", fmt.Errorf("reading image: %w", err)
+	}
+
+	// detect mime-type by magic numbers with fallback to registered file extensions
+	contentType := http.DetectContentType(data)
+	if contentType == "application/octet-stream" {
+		contentType = mime.TypeByExtension(filepath.Ext(path))
+	}
+
+	// image types supported natively by fpdf
+	r := bytes.NewReader(data)
+	switch contentType {
+	case "image/jpeg":
+		return r, imageTypeJPG, nil
+	case "image/png":
+		return r, imageTypePNG, nil
+	case "image/gif":
+		return r, imageTypeGIF, nil
+	}
+
+	// decode non-native image types to JPEG
+	var image image.Image
+	switch contentType {
+	case "image/avif":
+		image, err = avif.Decode(r)
+		if err != nil {
+			return nil, "", fmt.Errorf("decoding avif image: %w", err)
+		}
+	default:
+		return nil, "", fmt.Errorf("unsupported image type: %s", contentType)
+	}
+
+	buf := new(bytes.Buffer)
+	jpeg.Encode(buf, image, &jpeg.Options{Quality: 100})
+	return buf, imageTypeJPG, nil
+}
+
+func registerMimeTypes() {
+	mime.AddExtensionType(".png", "image/png")
+	mime.AddExtensionType(".jpg", "image/jpeg")
+	mime.AddExtensionType(".jpeg", "image/jpeg")
+	mime.AddExtensionType(".gif", "image/gif")
+	mime.AddExtensionType(".avif", "image/avif")
 }
