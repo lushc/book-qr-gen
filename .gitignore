@@ -2,5 +2,6 @@
 .idea
 config.json
 *.pdf
+!example.pdf
 images/*.*
 !images/README.md
